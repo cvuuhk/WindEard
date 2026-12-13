@@ -497,10 +497,7 @@ impl Daemon {
         }
 
         match commit::deliver(&self.cfg, &text) {
-            Delivery::Plugin => {
-                util::notify("✅ 已上屏", "");
-                Ok("OK committed".to_string())
-            }
+            Delivery::Plugin => Ok("OK committed".to_string()),
             Delivery::Failed(reason)
                 if reason.contains("focus-changed") || reason.contains("not-armed") =>
             {
