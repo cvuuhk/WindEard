@@ -214,8 +214,8 @@ mod tests {
             cjk_spacing: true,
             streaming: false,
             stream_close_delay_ms: 400,
-            stream_comma_pause_ms: 300,
-            stream_period_pause_ms: 800,
+            stream_comma_pause_ms: 500,
+            stream_period_pause_ms: 1000,
             sticky_recording: true,
         }
     }
@@ -240,11 +240,11 @@ mod tests {
     fn boundary_punctuation_uses_gap() {
         let cfg = test_config();
         assert_eq!(
-            ensure_boundary_punctuation("第一段", 400, false, &cfg),
+            ensure_boundary_punctuation("第一段", 600, false, &cfg),
             "第一段，"
         );
         assert_eq!(
-            ensure_boundary_punctuation("第一段", 900, false, &cfg),
+            ensure_boundary_punctuation("第一段", 1200, false, &cfg),
             "第一段。"
         );
         assert_eq!(
