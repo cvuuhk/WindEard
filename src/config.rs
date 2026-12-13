@@ -26,7 +26,6 @@ pub struct Config {
     pub cjk_spacing: bool,
     pub streaming: bool,
     pub stream_close_delay_ms: u64,
-    pub stream_comma_pause_ms: u64,
     pub stream_period_pause_ms: u64,
     pub sticky_recording: bool,
 }
@@ -89,8 +88,7 @@ impl Config {
             cjk_spacing: get_bool("CJK_SPACING", true),
             streaming: get_bool("STREAMING", true),
             stream_close_delay_ms: get_u64("STREAM_CLOSE_DELAY_MS", 400),
-            stream_comma_pause_ms: get_u64("STREAM_COMMA_PAUSE_MS", 500),
-            stream_period_pause_ms: get_u64("STREAM_PERIOD_PAUSE_MS", 1000),
+            stream_period_pause_ms: get_u64("STREAM_PERIOD_PAUSE_MS", 2000),
             sticky_recording: get_bool("STICKY_RECORDING", true),
         }
     }

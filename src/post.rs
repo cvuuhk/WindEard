@@ -154,8 +154,6 @@ pub fn ensure_boundary_punctuation(
 
     if gap_ms >= cfg.stream_period_pause_ms {
         value.push('。');
-    } else if gap_ms >= cfg.stream_comma_pause_ms {
-        value.push('，');
     } else {
         value.push('，');
     }
@@ -214,8 +212,7 @@ mod tests {
             cjk_spacing: true,
             streaming: false,
             stream_close_delay_ms: 400,
-            stream_comma_pause_ms: 500,
-            stream_period_pause_ms: 1000,
+            stream_period_pause_ms: 2000,
             sticky_recording: true,
         }
     }
@@ -244,7 +241,7 @@ mod tests {
             "第一段，"
         );
         assert_eq!(
-            ensure_boundary_punctuation("第一段", 1200, false, &cfg),
+            ensure_boundary_punctuation("第一段", 2500, false, &cfg),
             "第一段。"
         );
         assert_eq!(

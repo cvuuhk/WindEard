@@ -74,8 +74,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
 | `STREAMING` | `1` | 按停顿分段，边说边上屏 |
 | `STREAM_CLOSE_DELAY_MS` | `400` | 语音段结束后多久提交 |
-| `STREAM_COMMA_PAUSE_MS` | `500` | 段间短停顿补逗号 |
-| `STREAM_PERIOD_PAUSE_MS` | `1000` | 段间长停顿补句号 |
+| `STREAM_PERIOD_PAUSE_MS` | `2000` | 停顿达到 2 秒补句号，否则补逗号 |
 | `STICKY_RECORDING` | `1` | 录音中通知常驻，停止后关闭 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。
