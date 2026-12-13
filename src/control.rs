@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::commit::{self, Delivery};
 use crate::config::Config;
-use crate::{asr, post, record, util, vad};
+use crate::{asr, post, record, server, util, vad};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -31,11 +31,11 @@ struct Daemon {
     state: State,
     recorder: Option<record::Recorder>,
     listener: UnixListener,
+    _whisper: server::WhisperServer,
 }
 
 pub fn run_daemon() -> i32 {
-    let cfg = Config::load();
-    match Daemon::new(cfg) {
+    match Daemon::new(Config::load()) {
         Ok(mut daemon) => match daemon.run() {
             Ok(()) => 0,
             Err(err) => {
@@ -82,15 +82,26 @@ pub fn run_client(cmd: &str) -> i32 {
 }
 
 impl Daemon {
-    fn new(cfg: Config) -> io::Result<Self> {
+    fn new(mut cfg: Config) -> io::Result<Self> {
         util::ensure_dir(&cfg.runtime_dir)?;
         let listener = bind_control(&cfg.control_socket)?;
         listener.set_nonblocking(true)?;
+
+        let whisper = match server::WhisperServer::start() {
+            Ok(server) => server,
+            Err(err) => {
+                let _ = fs::remove_file(&cfg.control_socket);
+                return Err(err);
+            }
+        };
+        cfg.whisper_port = whisper.port();
+
         Ok(Self {
             cfg,
             state: State::Idle,
             recorder: None,
             listener,
+            _whisper: whisper,
         })
     }
 

@@ -33,9 +33,6 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `WHISPER_HOST` / `WHISPER_PORT` | `127.0.0.1` / `8124` | whisper-server 地址 |
-| `VOICE_LANGUAGE` | `zh` | 识别语言 |
-| `VOICE_PROMPT` | 术语表 | 提升英文术语识别率 |
 | `VAD_MODEL` | Silero 模型 | 只做闸门 |
 | `RECORD_DEVICE` | `@DEFAULT_SOURCE@` | 麦克风 |
 | `REPLACEMENTS_FILE` | `~/.config/windEar/replacements.tsv` | 固定替换表 |
@@ -46,7 +43,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 ## 使用
 
 ```sh
-windEar daemon &      # 常驻（niri 自启）
+windEar daemon &      # 常驻，同时拉起/管理 whisper-server
 windEar toggle        # 开始/结束
 windEar status        # idle / recording / transcribing
 windEar probe         # 问插件是否有输入上下文

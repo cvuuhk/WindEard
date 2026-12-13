@@ -55,12 +55,10 @@ impl Config {
             .unwrap_or_else(|| runtime_dir.join("control.sock"));
 
         Self {
-            whisper_host: get("WHISPER_HOST").unwrap_or_else(|| "127.0.0.1".into()),
-            whisper_port: get("WHISPER_PORT")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(8124),
-            language: get("VOICE_LANGUAGE").unwrap_or_else(|| "zh".into()),
-            prompt: get("VOICE_PROMPT").unwrap_or_default(),
+            whisper_host: crate::server::HOST.to_string(),
+            whisper_port: crate::server::read_port().unwrap_or(0),
+            language: crate::server::LANGUAGE.to_string(),
+            prompt: crate::server::PROMPT.to_string(),
             vad_model: get("VAD_MODEL")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {

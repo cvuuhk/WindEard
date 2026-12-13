@@ -4,6 +4,7 @@ mod config;
 mod control;
 mod post;
 mod record;
+mod server;
 mod util;
 mod vad;
 
@@ -14,7 +15,7 @@ fn usage() {
         "windEar {} - local voice input for fcitx5
 
 USAGE:
-    windEar daemon                 run the daemon (usually started by niri)
+    windEar daemon                 run the daemon and manage whisper-server
     windEar toggle                 start/stop recording
     windEar status                 print daemon state
     windEar transcribe <file.wav>  transcribe a wav and print raw + cleaned text

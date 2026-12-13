@@ -8,6 +8,12 @@ use crate::config::Config;
 
 /// POST a 16 kHz mono WAV to whisper-server and return its plain-text result.
 pub fn transcribe(cfg: &Config, wav: &Path) -> io::Result<String> {
+    if cfg.whisper_port == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "whisper-server port unknown (is windEar daemon running?)",
+        ));
+    }
     let audio = fs::read(wav)?;
     let boundary = format!("----windEar-{}", std::process::id());
     let mut body = Vec::with_capacity(audio.len() + 2048);
