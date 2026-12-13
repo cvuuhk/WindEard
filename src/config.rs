@@ -23,6 +23,7 @@ pub struct Config {
     pub replacements_file: PathBuf,
     pub beep: bool,
     pub cjk_spacing: bool,
+    pub streaming: bool,
 }
 
 impl Config {
@@ -80,6 +81,7 @@ impl Config {
                 .unwrap_or_else(|| util::config_home().join("windEar/replacements.tsv")),
             beep: get_bool("BEEP", true),
             cjk_spacing: get_bool("CJK_SPACING", true),
+            streaming: get_bool("STREAMING", false),
         }
     }
 }

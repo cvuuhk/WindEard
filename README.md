@@ -70,8 +70,19 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | `RECORD_DEVICE` | `@DEFAULT_SOURCE@` | 麦克风 |
 | `REPLACEMENTS_FILE` | `~/.config/windEar/replacements.tsv` | 固定替换表 |
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
+| `STREAMING` | `0` | 按停顿分段，边说边上屏 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。
+
+### 流式输出
+
+默认 `STREAMING=0`：停止录音后一次性识别整段。
+
+设置 `STREAMING=1` 后，daemon 会在录音期间用 VAD 检测停顿，把已经结束的短语逐段识别并提交；停止录音时只处理最后剩下的尾巴。
+
+- 已提交的短语不会回退
+- 录音期间焦点变化会停止流式输出，并丢弃尚未提交的尾巴
+- 依赖 `VAD_MODEL`，缺失时自动退化为整段识别
 
 ## 使用
 

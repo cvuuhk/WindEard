@@ -35,6 +35,8 @@ struct Daemon {
     listener: UnixListener,
     _whisper: server::WhisperServer,
     quit: bool,
+    stream_last_secs: f64,
+    stream_last_tick: Instant,
 }
 
 pub fn run_daemon() -> i32 {
@@ -219,6 +221,8 @@ impl Daemon {
             listener,
             _whisper: whisper,
             quit: false,
+            stream_last_secs: 0.0,
+            stream_last_tick: Instant::now(),
         })
     }
 
@@ -241,6 +245,14 @@ impl Daemon {
 
             if self.quit {
                 return Ok(());
+            }
+
+            if self.state == State::Recording && self.cfg.streaming {
+                if let Err(err) = self.maybe_stream() {
+                    util::log(&format!("streaming stopped: {err}"));
+                    util::notify_error("流式输出已停止，未提交部分已丢弃");
+                    self.abort_recording();
+                }
             }
 
             if self.state == State::Recording {
@@ -301,6 +313,8 @@ impl Daemon {
                     Ok(recorder) => {
                         self.recorder = Some(recorder);
                         self.state = State::Recording;
+                        self.stream_last_secs = 0.0;
+                        self.stream_last_tick = Instant::now();
                         if self.cfg.beep {
                             util::beep(880.0, 70);
                         }
@@ -331,7 +345,12 @@ impl Daemon {
         }
         util::notify("⏳ 转写中", "");
 
-        let result = self.process(recorder);
+        let result = if self.cfg.streaming && self.stream_last_secs > 0.0 {
+            self.process_tail(recorder, self.stream_last_secs)
+        } else {
+            self.process(recorder)
+        };
+        self.stream_last_secs = 0.0;
         commit::disarm(&self.cfg);
         self.state = State::Idle;
 
@@ -342,6 +361,108 @@ impl Daemon {
                 format!("ERR {err}")
             }
         }
+    }
+
+    fn maybe_stream(&mut self) -> Result<(), String> {
+        if self.stream_last_tick.elapsed() < Duration::from_millis(500) {
+            return Ok(());
+        }
+        self.stream_last_tick = Instant::now();
+        if !self.cfg.vad_model.exists() {
+            return Ok(());
+        }
+
+        let Some(recorder) = self.recorder.take() else {
+            return Ok(());
+        };
+        let result = self.stream_with(&recorder);
+        self.recorder = Some(recorder);
+        result
+    }
+
+    fn stream_with(&mut self, recorder: &record::Recorder) -> Result<(), String> {
+        let duration = recorder.recorded_secs();
+        if duration - self.stream_last_secs < 0.8 {
+            return Ok(());
+        }
+
+        let snapshot = self.cfg.runtime_dir.join("stream-vad.wav");
+        recorder
+            .snapshot_wav(&snapshot)
+            .map_err(|err| format!("stream snapshot: {err}"))?;
+        let segments = vad::speech_segments(&self.cfg, &snapshot)
+            .map_err(|err| format!("stream vad: {err}"))?;
+        let _ = fs::remove_file(&snapshot);
+
+        let closed_before = duration - 0.7;
+        let mut committed = 0;
+        for (start, end) in segments {
+            if committed >= 3 {
+                break;
+            }
+            if end > closed_before || end <= self.stream_last_secs + 0.05 {
+                continue;
+            }
+            let start = start.max(self.stream_last_secs);
+            if end - start < 0.35 {
+                self.stream_last_secs = end;
+                continue;
+            }
+
+            let segment = self.cfg.runtime_dir.join("stream-seg.wav");
+            recorder
+                .extract_wav(&segment, start, end)
+                .map_err(|err| format!("stream extract: {err}"))?;
+            let raw = asr::transcribe(&self.cfg, &segment)
+                .map_err(|err| format!("stream asr: {err}"))?;
+            let _ = fs::remove_file(&segment);
+            let text = post::clean(&raw, &self.cfg);
+            if text.is_empty() {
+                self.stream_last_secs = end;
+                continue;
+            }
+
+            match commit::deliver(&self.cfg, &text) {
+                Delivery::Plugin => {
+                    util::log(&format!("streamed {start:.2}s-{end:.2}s"));
+                    self.stream_last_secs = end;
+                    committed += 1;
+                }
+                Delivery::Failed(reason) => return Err(reason),
+            }
+        }
+        Ok(())
+    }
+
+    fn abort_recording(&mut self) {
+        if let Some(recorder) = self.recorder.take() {
+            if let Ok(wav) = recorder.stop() {
+                let _ = fs::remove_file(wav);
+            }
+        }
+        self.state = State::Idle;
+        self.stream_last_secs = 0.0;
+        commit::disarm(&self.cfg);
+    }
+
+    fn process_tail(&self, recorder: record::Recorder, start: f64) -> Result<String, String> {
+        let wav = recorder.stop().map_err(|err| format!("record stop: {err}"))?;
+        let duration = record::wav_duration_secs(&wav, self.cfg.record_rate);
+        let outcome = if duration <= start + 0.05 {
+            Ok("OK no-speech".to_string())
+        } else {
+            let tail = self.cfg.runtime_dir.join("stream-tail.wav");
+            match record::slice_wav(&wav, &tail, start, duration, self.cfg.record_rate) {
+                Ok(()) => {
+                    let result = self.process_wav(&tail);
+                    let _ = fs::remove_file(&tail);
+                    result
+                }
+                Err(err) => Err(format!("stream tail: {err}")),
+            }
+        };
+        let _ = fs::remove_file(&wav);
+        outcome
     }
 
     fn process(&self, recorder: record::Recorder) -> Result<String, String> {

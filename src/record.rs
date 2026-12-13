@@ -54,6 +54,22 @@ impl Recorder {
         self.started.elapsed()
     }
 
+    pub fn recorded_secs(&self) -> f64 {
+        fs::metadata(&self.raw)
+            .map(|meta| meta.len() as f64 / (self.rate as f64 * 2.0))
+            .unwrap_or(0.0)
+    }
+
+    pub fn snapshot_wav(&self, wav: &Path) -> io::Result<()> {
+        let data = fs::read(&self.raw)?;
+        write_wav_data(&data, wav, self.rate)
+    }
+
+    pub fn extract_wav(&self, wav: &Path, start: f64, end: f64) -> io::Result<()> {
+        let data = fs::read(&self.raw)?;
+        write_wav_slice(&data, wav, start, end, self.rate)
+    }
+
     /// Ask parec to stop (SIGINT lets libpulse drain), then convert raw PCM to WAV.
     pub fn stop(mut self) -> io::Result<PathBuf> {
         let pid = self.child.id().to_string();
@@ -94,6 +110,32 @@ pub fn wav_duration_secs(path: &Path, rate: u32) -> f64 {
 
 fn write_wav(raw: &Path, wav: &Path, rate: u32) -> io::Result<()> {
     let data = fs::read(raw)?;
+    write_wav_data(&data, wav, rate)
+}
+
+pub fn slice_wav(input: &Path, output: &Path, start: f64, end: f64, rate: u32) -> io::Result<()> {
+    let data = fs::read(input)?;
+    let pcm = if data.len() >= 44 { &data[44..] } else { &data[..] };
+    write_wav_slice(pcm, output, start, end, rate)
+}
+
+fn write_wav_slice(pcm: &[u8], wav: &Path, start: f64, end: f64, rate: u32) -> io::Result<()> {
+    let bytes_per_second = rate as f64 * 2.0;
+    let mut start_byte = (start * bytes_per_second) as usize & !1;
+    let mut end_byte = (end * bytes_per_second) as usize & !1;
+    if start_byte > pcm.len() {
+        start_byte = pcm.len();
+    }
+    if end_byte > pcm.len() {
+        end_byte = pcm.len();
+    }
+    if end_byte < start_byte {
+        end_byte = start_byte;
+    }
+    write_wav_data(&pcm[start_byte..end_byte], wav, rate)
+}
+
+fn write_wav_data(data: &[u8], wav: &Path, rate: u32) -> io::Result<()> {
     let mut out = Vec::with_capacity(44 + data.len());
     let byte_rate = rate * 2;
 
@@ -109,7 +151,7 @@ fn write_wav(raw: &Path, wav: &Path, rate: u32) -> io::Result<()> {
     out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
     out.extend_from_slice(b"data");
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    out.extend_from_slice(&data);
+    out.extend_from_slice(data);
 
     fs::write(wav, out)
 }

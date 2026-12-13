@@ -147,6 +147,7 @@ mod tests {
             replacements_file: "/nonexistent".into(),
             beep: false,
             cjk_spacing: true,
+            streaming: false,
         }
     }
 
