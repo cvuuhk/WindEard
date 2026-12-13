@@ -502,7 +502,6 @@ impl Daemon {
             vad::has_speech(&self.cfg, wav).map_err(|err| format!("vad: {err}"))?;
         if !has_speech {
             util::log(&format!("no speech in {seconds:.2}s take"));
-            util::notify("未检测到语音", "");
             return Ok("OK no-speech".to_string());
         }
 
