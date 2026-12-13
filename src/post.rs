@@ -196,6 +196,7 @@ mod tests {
             cjk_spacing: true,
             streaming: false,
             stream_close_delay_ms: 400,
+            stream_comma_min_ms: 1500,
             stream_period_pause_ms: 3000,
             sticky_recording: true,
         }

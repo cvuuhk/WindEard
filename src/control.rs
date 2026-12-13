@@ -472,6 +472,7 @@ impl Daemon {
             self.stream_pending_boundary,
             self.stream_last_speech_end,
             next_start,
+            self.cfg.stream_comma_min_ms,
             self.cfg.stream_period_pause_ms,
         )
     }
@@ -535,17 +536,8 @@ impl Daemon {
             return Ok("OK empty".to_string());
         }
 
-        if self.stream_pending_boundary {
-            if let Some(prev_end) = self.stream_last_speech_end {
-                let speech_start = stream_start + segments[0].0;
-                let gap_ms = ((speech_start - prev_end).max(0.0) * 1000.0) as u64;
-                let mark = if gap_ms >= self.cfg.stream_period_pause_ms {
-                    '。'
-                } else {
-                    '，'
-                };
-                text.insert(0, mark);
-            }
+        if let Some(mark) = self.boundary_mark(stream_start + segments[0].0) {
+            text.insert(0, mark);
         }
         let text = post::ensure_final_punctuation(&text);
         self.stream_pending_boundary = false;
@@ -646,20 +638,28 @@ fn bind_control(path: &Path) -> io::Result<UnixListener> {
 
 /// Pick the mark between two streamed segments from their real pause.
 ///
-/// Returns `None` when the previous text already ends with punctuation, or
-/// when nothing has been committed yet.
+/// `None` means no mark at all: the previous text already ends with
+/// punctuation, nothing has been committed yet, or the pause is too short to
+/// deserve a comma. In the last case the segments are simply joined.
 fn stream_boundary_mark(
     pending: bool,
     prev_end: Option<f64>,
     next_start: f64,
-    threshold_ms: u64,
+    comma_min_ms: u64,
+    period_pause_ms: u64,
 ) -> Option<char> {
     if !pending {
         return None;
     }
     let prev_end = prev_end?;
     let gap_ms = ((next_start - prev_end).max(0.0) * 1000.0) as u64;
-    Some(if gap_ms >= threshold_ms { '。' } else { '，' })
+    if gap_ms >= period_pause_ms {
+        Some('。')
+    } else if gap_ms >= comma_min_ms {
+        Some('，')
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -668,18 +668,22 @@ mod tests {
 
     #[test]
     fn boundary_mark_follows_real_pause() {
-        assert_eq!(stream_boundary_mark(false, Some(1.0), 9.0, 3000), None);
-        assert_eq!(stream_boundary_mark(true, None, 9.0, 3000), None);
+        assert_eq!(stream_boundary_mark(false, Some(1.0), 9.0, 1500, 3000), None);
+        assert_eq!(stream_boundary_mark(true, None, 9.0, 1500, 3000), None);
         assert_eq!(
-            stream_boundary_mark(true, Some(1.0), 1.5, 3000),
+            stream_boundary_mark(true, Some(1.0), 2.4, 1500, 3000),
+            None
+        );
+        assert_eq!(
+            stream_boundary_mark(true, Some(1.0), 2.5, 1500, 3000),
             Some('，')
         );
         assert_eq!(
-            stream_boundary_mark(true, Some(1.0), 3.9, 3000),
+            stream_boundary_mark(true, Some(1.0), 3.9, 1500, 3000),
             Some('，')
         );
         assert_eq!(
-            stream_boundary_mark(true, Some(1.0), 4.0, 3000),
+            stream_boundary_mark(true, Some(1.0), 4.0, 1500, 3000),
             Some('。')
         );
     }
