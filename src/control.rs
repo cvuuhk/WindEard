@@ -408,7 +408,8 @@ impl Daemon {
             .map_err(|err| format!("stream vad: {err}"))?;
         let _ = fs::remove_file(&snapshot);
 
-        let closed_before = duration - 0.7;
+        let close_delay = self.cfg.stream_close_delay_ms as f64 / 1000.0;
+        let closed_before = duration - close_delay;
         let mut committed = 0;
         for (start, end) in segments {
             if committed >= 3 {

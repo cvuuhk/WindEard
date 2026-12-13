@@ -67,10 +67,12 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `VAD_MODEL` | Silero 模型 | 只做闸门 |
+| `VAD_SILENCE_MS` | `300` | 静音多久后切分语音段 |
 | `RECORD_DEVICE` | `@DEFAULT_SOURCE@` | 麦克风 |
 | `REPLACEMENTS_FILE` | `~/.config/windEar/replacements.tsv` | 固定替换表 |
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
 | `STREAMING` | `0` | 按停顿分段，边说边上屏 |
+| `STREAM_CLOSE_DELAY_MS` | `400` | 语音段结束后多久提交 |
 | `STICKY_RECORDING` | `1` | 录音中通知常驻，停止后关闭 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。

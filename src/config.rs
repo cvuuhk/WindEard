@@ -12,6 +12,7 @@ pub struct Config {
     pub language: String,
     pub prompt: String,
     pub vad_model: PathBuf,
+    pub vad_silence_ms: u64,
     pub record_device: String,
     pub record_rate: u32,
     pub max_record_secs: u64,
@@ -24,6 +25,7 @@ pub struct Config {
     pub beep: bool,
     pub cjk_spacing: bool,
     pub streaming: bool,
+    pub stream_close_delay_ms: u64,
     pub sticky_recording: bool,
 }
 
@@ -66,6 +68,7 @@ impl Config {
                 .unwrap_or_else(|| {
                     util::home().join(".local/share/windEar/models/ggml-silero-v5.1.2.bin")
                 }),
+            vad_silence_ms: get_u64("VAD_SILENCE_MS", 300),
             record_device: get("RECORD_DEVICE")
                 .unwrap_or_else(|| "@DEFAULT_SOURCE@".into()),
             record_rate: get("RECORD_RATE")
@@ -83,6 +86,7 @@ impl Config {
             beep: get_bool("BEEP", true),
             cjk_spacing: get_bool("CJK_SPACING", true),
             streaming: get_bool("STREAMING", false),
+            stream_close_delay_ms: get_u64("STREAM_CLOSE_DELAY_MS", 400),
             sticky_recording: get_bool("STICKY_RECORDING", true),
         }
     }

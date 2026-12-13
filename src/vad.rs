@@ -44,7 +44,7 @@ fn analyze(cfg: &Config, wav: &Path) -> io::Result<VadResult> {
         .arg("-vm")
         .arg(&cfg.vad_model)
         .arg("-vsd")
-        .arg("600")
+        .arg(cfg.vad_silence_ms.to_string())
         .arg("-f")
         .arg(wav)
         .output()?;

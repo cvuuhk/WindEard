@@ -136,6 +136,7 @@ mod tests {
             language: "zh".into(),
             prompt: String::new(),
             vad_model: "".into(),
+            vad_silence_ms: 300,
             record_device: "@DEFAULT_SOURCE@".into(),
             record_rate: 16000,
             max_record_secs: 60,
@@ -148,6 +149,7 @@ mod tests {
             beep: false,
             cjk_spacing: true,
             streaming: false,
+            stream_close_delay_ms: 400,
             sticky_recording: true,
         }
     }
