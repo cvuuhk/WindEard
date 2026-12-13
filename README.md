@@ -44,6 +44,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 
 ```sh
 windEar daemon &      # 常驻，同时拉起/管理 whisper-server
+windEar restart       # 重启 daemon（同时重启 whisper-server）
 windEar toggle        # 开始/结束
 windEar status        # idle / recording / transcribing
 windEar probe         # 问插件是否有输入上下文
@@ -60,7 +61,7 @@ Alt+Alt_R           repeat=false { spawn "windEar" "toggle"; }
 
 ## socket 协议
 
-- `$XDG_RUNTIME_DIR/windEar/control.sock`：`TOGGLE` / `STATUS`
+- `$XDG_RUNTIME_DIR/windEar/control.sock`：`TOGGLE` / `STATUS` / `QUIT`
 - `$XDG_RUNTIME_DIR/windEar/plugin.sock`：
   - `START` → 记录当前 fcitx 输入上下文，`OK` / `FAIL no-focus`
   - `COMMIT <text>` → `OK` / `FAIL not-armed` / `FAIL focus-changed` / `FAIL ...`

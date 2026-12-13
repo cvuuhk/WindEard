@@ -2,8 +2,10 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::commit::{self, Delivery};
 use crate::config::Config;
@@ -32,6 +34,7 @@ struct Daemon {
     recorder: Option<record::Recorder>,
     listener: UnixListener,
     _whisper: server::WhisperServer,
+    quit: bool,
 }
 
 pub fn run_daemon() -> i32 {
@@ -81,6 +84,119 @@ pub fn run_client(cmd: &str) -> i32 {
     }
 }
 
+pub fn run_restart() -> i32 {
+    let cfg = Config::load();
+
+    if let Ok(mut stream) = UnixStream::connect(&cfg.control_socket) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+        let _ = stream.write_all(b"QUIT\n");
+        let mut reply = String::new();
+        let _ = BufReader::new(stream).read_line(&mut reply);
+        let reply = reply.trim();
+        if reply == "BUSY" {
+            eprintln!("windEar: daemon busy; stop the current take first");
+            return 1;
+        }
+        if !reply.starts_with("OK") {
+            eprintln!("windEar: old daemon did not accept QUIT: {reply}");
+            return 1;
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if UnixStream::connect(&cfg.control_socket).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    let child = match spawn_daemon() {
+        Ok(child) => child,
+        Err(err) => {
+            eprintln!("windEar: cannot start daemon: {err}");
+            return 1;
+        }
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Ok(mut stream) = UnixStream::connect(&cfg.control_socket) {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+            if stream.write_all(b"STATUS\n").is_ok() {
+                let mut reply = String::new();
+                if BufReader::new(stream).read_line(&mut reply).is_ok() {
+                    let reply = reply.trim();
+                    if reply.starts_with("OK ") {
+                        println!("{reply} (pid {})", child.id());
+                        return 0;
+                    }
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            eprintln!("windEar: daemon did not become ready");
+            return 1;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn spawn_daemon() -> io::Result<std::process::Child> {
+    let exe = std::env::current_exe()?;
+    let log = open_daemon_log()?;
+    let err_log = log.try_clone()?;
+
+    let mut command = Command::new("setsid");
+    command
+        .arg(&exe)
+        .arg("daemon")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(err_log));
+
+    match command.spawn() {
+        Ok(child) => Ok(child),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            let log = open_daemon_log()?;
+            let err_log = log.try_clone()?;
+            let mut fallback = Command::new(&exe);
+            fallback
+                .arg("daemon")
+                .stdin(Stdio::null())
+                .stdout(Stdio::from(log))
+                .stderr(Stdio::from(err_log));
+            fallback.spawn()
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn open_daemon_log() -> io::Result<fs::File> {
+    let primary = PathBuf::from("/var/log/windEar/windEar.log");
+    if let Some(dir) = primary.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&primary)
+    {
+        return Ok(file);
+    }
+
+    let fallback = util::home().join(".local/state/windEar.log");
+    if let Some(dir) = fallback.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(fallback)
+}
+
 impl Daemon {
     fn new(mut cfg: Config) -> io::Result<Self> {
         util::ensure_dir(&cfg.runtime_dir)?;
@@ -102,6 +218,7 @@ impl Daemon {
             recorder: None,
             listener,
             _whisper: whisper,
+            quit: false,
         })
     }
 
@@ -120,6 +237,10 @@ impl Daemon {
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => util::log(&format!("accept failed: {err}")),
+            }
+
+            if self.quit {
+                return Ok(());
             }
 
             if self.state == State::Recording {
@@ -152,6 +273,14 @@ impl Daemon {
         let reply = match line.trim().to_ascii_uppercase().as_str() {
             "TOGGLE" => self.toggle(),
             "STATUS" => format!("OK {}", self.state.name()),
+            "QUIT" => {
+                if self.state == State::Idle {
+                    self.quit = true;
+                    "OK quitting".to_string()
+                } else {
+                    "BUSY".to_string()
+                }
+            }
             "" => "ERR empty".to_string(),
             other => format!("ERR unknown-command {other}"),
         };

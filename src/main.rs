@@ -17,6 +17,7 @@ fn usage() {
 USAGE:
     windEar daemon                 run the daemon and manage whisper-server
     windEar toggle                 start/stop recording
+    windEar restart                restart the daemon (and whisper-server)
     windEar status                 print daemon state
     windEar transcribe <file.wav>  transcribe a wav and print raw + cleaned text
     windEar test <file.wav> [--commit]  run VAD+ASR+post, optionally commit
@@ -34,6 +35,7 @@ fn main() {
 
     let code = match cmd {
         "daemon" => control::run_daemon(),
+        "restart" => control::run_restart(),
         "toggle" | "status" => control::run_client(cmd),
         "probe" => {
             let cfg = config::Config::load();
