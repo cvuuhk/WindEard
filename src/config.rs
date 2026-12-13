@@ -24,6 +24,7 @@ pub struct Config {
     pub beep: bool,
     pub cjk_spacing: bool,
     pub streaming: bool,
+    pub sticky_recording: bool,
 }
 
 impl Config {
@@ -82,6 +83,7 @@ impl Config {
             beep: get_bool("BEEP", true),
             cjk_spacing: get_bool("CJK_SPACING", true),
             streaming: get_bool("STREAMING", false),
+            sticky_recording: get_bool("STICKY_RECORDING", true),
         }
     }
 }

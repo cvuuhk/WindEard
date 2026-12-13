@@ -148,6 +148,7 @@ mod tests {
             beep: false,
             cjk_spacing: true,
             streaming: false,
+            sticky_recording: true,
         }
     }
 

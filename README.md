@@ -71,6 +71,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | `REPLACEMENTS_FILE` | `~/.config/windEar/replacements.tsv` | 固定替换表 |
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
 | `STREAMING` | `0` | 按停顿分段，边说边上屏 |
+| `STICKY_RECORDING` | `1` | 录音中通知常驻，停止后关闭 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。
 

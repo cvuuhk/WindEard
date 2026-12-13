@@ -37,6 +37,7 @@ struct Daemon {
     quit: bool,
     stream_last_secs: f64,
     stream_last_tick: Instant,
+    recording_notification: Option<u32>,
 }
 
 pub fn run_daemon() -> i32 {
@@ -223,6 +224,7 @@ impl Daemon {
             quit: false,
             stream_last_secs: 0.0,
             stream_last_tick: Instant::now(),
+            recording_notification: None,
         })
     }
 
@@ -318,7 +320,15 @@ impl Daemon {
                         if self.cfg.beep {
                             util::beep(880.0, 70);
                         }
-                        util::notify("🎙 录音中", "再按一次结束");
+                        if self.cfg.sticky_recording {
+                            self.recording_notification =
+                                util::notify_persistent("🎙 录音中", "再按一次结束");
+                            if self.recording_notification.is_none() {
+                                util::notify("🎙 录音中", "再按一次结束");
+                            }
+                        } else {
+                            util::notify("🎙 录音中", "再按一次结束");
+                        }
                         "OK recording".to_string()
                     }
                     Err(err) => {
@@ -334,6 +344,10 @@ impl Daemon {
     }
 
     fn finish(&mut self) -> String {
+        if let Some(id) = self.recording_notification.take() {
+            util::close_notification(id);
+        }
+
         let Some(recorder) = self.recorder.take() else {
             self.state = State::Idle;
             return "ERR no-recording".to_string();
@@ -435,6 +449,9 @@ impl Daemon {
     }
 
     fn abort_recording(&mut self) {
+        if let Some(id) = self.recording_notification.take() {
+            util::close_notification(id);
+        }
         if let Some(recorder) = self.recorder.take() {
             if let Ok(wav) = recorder.stop() {
                 let _ = fs::remove_file(wav);

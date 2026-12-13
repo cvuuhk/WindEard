@@ -62,6 +62,50 @@ pub fn notify_error(body: &str) {
         .status();
 }
 
+/// Send a notification that stays until it is closed or replaced.
+/// Returns the notification id so the caller can close it later.
+pub fn notify_persistent(summary: &str, body: &str) -> Option<u32> {
+    let output = Command::new("notify-send")
+        .args([
+            "-p", "-a", "windEar", "-u", "low", "-t", "0", summary, body,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
+pub fn close_notification(id: u32) {
+    let id_text = id.to_string();
+    let closed = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.Notifications",
+            "--object-path",
+            "/org/freedesktop/Notifications",
+            "--method",
+            "org.freedesktop.Notifications.CloseNotification",
+            &id_text,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+
+    if !closed {
+        let _ = Command::new("makoctl")
+            .args(["dismiss", "-n", &id_text])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Play a short beep through the default sink. Fire-and-forget on a thread so
 /// starting/stopping a recording is never delayed by audio playback.
 pub fn beep(freq: f64, duration_ms: u64) {
