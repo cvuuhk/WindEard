@@ -125,39 +125,23 @@ fn collapse_spaces(s: &str) -> String {
     out.trim().to_string()
 }
 
-/// Add punctuation between independently decoded streaming segments.
-pub fn ensure_boundary_punctuation(
-    text: &str,
-    gap_ms: u64,
-    sentence_end: bool,
-    cfg: &Config,
-) -> String {
+/// Drop the period or comma Whisper adds to the end of a streaming segment.
+///
+/// The boundary mark between two segments is decided from the real pause when
+/// the next segment arrives, so the ASR's own guess must not be committed yet.
+pub fn strip_stream_tail(text: &str) -> String {
     let mut value = text.trim_end().to_string();
-    if value.is_empty() {
-        return value;
-    }
-
-    if sentence_end {
-        if ends_sentence(&value) {
-            return value;
-        }
-        if ends_separator(&value) {
-            value.pop();
-        }
-        value.push('。');
-        return value;
-    }
-
-    if ends_sentence(&value) || ends_separator(&value) {
-        return value;
-    }
-
-    if gap_ms >= cfg.stream_period_pause_ms {
-        value.push('。');
-    } else {
-        value.push('，');
+    while matches!(value.chars().last(), Some('。' | '，')) {
+        value.pop();
+        value = value.trim_end().to_string();
     }
     value
+}
+
+/// Whether the text already ends with a mark that no boundary needs to follow.
+pub fn ends_with_punctuation(text: &str) -> bool {
+    let value = text.trim_end();
+    ends_sentence(value) || ends_separator(value)
 }
 
 /// Ensure a final commit ends with a sentence-ending mark.
@@ -212,7 +196,7 @@ mod tests {
             cjk_spacing: true,
             streaming: false,
             stream_close_delay_ms: 400,
-            stream_period_pause_ms: 2000,
+            stream_period_pause_ms: 3000,
             sticky_recording: true,
         }
     }
@@ -234,24 +218,21 @@ mod tests {
     }
 
     #[test]
-    fn boundary_punctuation_uses_gap() {
-        let cfg = test_config();
-        assert_eq!(
-            ensure_boundary_punctuation("第一段", 600, false, &cfg),
-            "第一段，"
-        );
-        assert_eq!(
-            ensure_boundary_punctuation("第一段", 2500, false, &cfg),
-            "第一段。"
-        );
-        assert_eq!(
-            ensure_boundary_punctuation("最后一段，", 0, true, &cfg),
-            "最后一段。"
-        );
-        assert_eq!(
-            ensure_boundary_punctuation("已经结束。", 0, true, &cfg),
-            "已经结束。"
-        );
+    fn strips_stream_tail_punctuation() {
+        assert_eq!(strip_stream_tail("第一段。"), "第一段");
+        assert_eq!(strip_stream_tail("第一段，"), "第一段");
+        assert_eq!(strip_stream_tail("第一段， 。"), "第一段");
+        assert_eq!(strip_stream_tail("真的吗？"), "真的吗？");
+        assert_eq!(strip_stream_tail("版本 1.9.5"), "版本 1.9.5");
+    }
+
+    #[test]
+    fn detects_existing_punctuation() {
+        assert!(ends_with_punctuation("结束。"));
+        assert!(ends_with_punctuation("结束，"));
+        assert!(ends_with_punctuation("真的吗？"));
+        assert!(!ends_with_punctuation("还没结束"));
+        assert!(!ends_with_punctuation(""));
     }
 
     #[test]

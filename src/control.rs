@@ -37,6 +37,10 @@ struct Daemon {
     quit: bool,
     stream_last_secs: f64,
     stream_last_tick: Instant,
+    /// End of the last segment whose text reached the input context.
+    stream_last_speech_end: Option<f64>,
+    /// The last committed text has no trailing mark yet; the next commit decides it.
+    stream_pending_boundary: bool,
     recording_notification: Option<u32>,
 }
 
@@ -224,6 +228,8 @@ impl Daemon {
             quit: false,
             stream_last_secs: 0.0,
             stream_last_tick: Instant::now(),
+            stream_last_speech_end: None,
+            stream_pending_boundary: false,
             recording_notification: None,
         })
     }
@@ -317,6 +323,8 @@ impl Daemon {
                         self.state = State::Recording;
                         self.stream_last_secs = 0.0;
                         self.stream_last_tick = Instant::now();
+                        self.stream_last_speech_end = None;
+                        self.stream_pending_boundary = false;
                         if self.cfg.beep {
                             util::beep(880.0, 70);
                         }
@@ -364,6 +372,8 @@ impl Daemon {
             self.process(recorder)
         };
         self.stream_last_secs = 0.0;
+        self.stream_last_speech_end = None;
+        self.stream_pending_boundary = false;
         commit::disarm(&self.cfg);
         self.state = State::Idle;
 
@@ -419,8 +429,7 @@ impl Daemon {
                 continue;
             }
             let start = start.max(self.stream_last_secs);
-            if end - start < 0.35 {
-                self.stream_last_secs = end;
+            if end <= start + 0.02 {
                 continue;
             }
 
@@ -431,31 +440,40 @@ impl Daemon {
             let raw = asr::transcribe(&self.cfg, &segment)
                 .map_err(|err| format!("stream asr: {err}"))?;
             let _ = fs::remove_file(&segment);
-            let text = post::clean(&raw, &self.cfg);
+
+            let mut text = post::strip_stream_tail(&post::clean(&raw, &self.cfg));
             if text.is_empty() {
                 self.stream_last_secs = end;
                 continue;
             }
 
-            let next_start = segments.get(index + 1).map(|segment| segment.0);
-            let sentence_end = next_start.is_none();
-            let gap_ms = match next_start {
-                Some(next_start) => ((next_start - end).max(0.0) * 1000.0) as u64,
-                None => u64::MAX,
-            };
-            let text =
-                post::ensure_boundary_punctuation(&text, gap_ms, sentence_end, &self.cfg);
+            if let Some(mark) = self.boundary_mark(start) {
+                text.insert(0, mark);
+            }
+            let needs_boundary = !post::ends_with_punctuation(&text);
 
             match commit::deliver(&self.cfg, &text) {
                 Delivery::Plugin => {
                     util::log(&format!("streamed {start:.2}s-{end:.2}s"));
                     self.stream_last_secs = end;
+                    self.stream_last_speech_end = Some(end);
+                    self.stream_pending_boundary = needs_boundary;
                     committed += 1;
                 }
                 Delivery::Failed(reason) => return Err(reason),
             }
         }
         Ok(())
+    }
+
+    /// Mark owed before the next streaming segment, decided by the real pause.
+    fn boundary_mark(&self, next_start: f64) -> Option<char> {
+        stream_boundary_mark(
+            self.stream_pending_boundary,
+            self.stream_last_speech_end,
+            next_start,
+            self.cfg.stream_period_pause_ms,
+        )
     }
 
     fn abort_recording(&mut self) {
@@ -469,27 +487,96 @@ impl Daemon {
         }
         self.state = State::Idle;
         self.stream_last_secs = 0.0;
+        self.stream_last_speech_end = None;
+        self.stream_pending_boundary = false;
         commit::disarm(&self.cfg);
     }
 
-    fn process_tail(&self, recorder: record::Recorder, start: f64) -> Result<String, String> {
+    fn process_tail(&mut self, recorder: record::Recorder, start: f64) -> Result<String, String> {
         let wav = recorder.stop().map_err(|err| format!("record stop: {err}"))?;
         let duration = record::wav_duration_secs(&wav, self.cfg.record_rate);
-        let outcome = if duration <= start + 0.05 {
-            Ok("OK no-speech".to_string())
-        } else {
-            let tail = self.cfg.runtime_dir.join("stream-tail.wav");
-            match record::slice_wav(&wav, &tail, start, duration, self.cfg.record_rate) {
-                Ok(()) => {
-                    let result = self.process_wav(&tail);
-                    let _ = fs::remove_file(&tail);
-                    result
-                }
-                Err(err) => Err(format!("stream tail: {err}")),
-            }
-        };
+        if duration <= start + 0.05 {
+            let _ = fs::remove_file(&wav);
+            self.close_stream_boundary();
+            return Ok("OK no-speech".to_string());
+        }
+
+        let tail = self.cfg.runtime_dir.join("stream-tail.wav");
+        if let Err(err) = record::slice_wav(&wav, &tail, start, duration, self.cfg.record_rate) {
+            let _ = fs::remove_file(&wav);
+            return Err(format!("stream tail: {err}"));
+        }
         let _ = fs::remove_file(&wav);
+
+        let outcome = self.process_stream_tail(&tail, start);
+        let _ = fs::remove_file(&tail);
         outcome
+    }
+
+    fn process_stream_tail(&mut self, wav: &Path, stream_start: f64) -> Result<String, String> {
+        let seconds = record::wav_duration_secs(wav, self.cfg.record_rate);
+        if seconds * 1000.0 < self.cfg.min_record_ms as f64 {
+            util::log(&format!("tail too short ({seconds:.2}s)"));
+            self.close_stream_boundary();
+            return Ok("OK too-short".to_string());
+        }
+
+        let segments =
+            vad::speech_segments(&self.cfg, wav).map_err(|err| format!("vad: {err}"))?;
+        if segments.is_empty() {
+            self.close_stream_boundary();
+            return Ok("OK no-speech".to_string());
+        }
+
+        let raw = asr::transcribe(&self.cfg, wav).map_err(|err| format!("asr: {err}"))?;
+        let mut text = post::strip_stream_tail(&post::clean(&raw, &self.cfg));
+        if text.is_empty() {
+            self.close_stream_boundary();
+            return Ok("OK empty".to_string());
+        }
+
+        if self.stream_pending_boundary {
+            if let Some(prev_end) = self.stream_last_speech_end {
+                let speech_start = stream_start + segments[0].0;
+                let gap_ms = ((speech_start - prev_end).max(0.0) * 1000.0) as u64;
+                let mark = if gap_ms >= self.cfg.stream_period_pause_ms {
+                    '。'
+                } else {
+                    '，'
+                };
+                text.insert(0, mark);
+            }
+        }
+        let text = post::ensure_final_punctuation(&text);
+        self.stream_pending_boundary = false;
+
+        match commit::deliver(&self.cfg, &text) {
+            Delivery::Plugin => Ok("OK committed".to_string()),
+            Delivery::Failed(reason)
+                if reason.contains("focus-changed") || reason.contains("not-armed") =>
+            {
+                util::notify("焦点已切换", "已丢弃本次识别结果");
+                Ok("ERR focus-changed".to_string())
+            }
+            Delivery::Failed(reason) => {
+                util::notify_error(&format!("上屏失败: {reason}"));
+                Ok(format!("ERR {reason}"))
+            }
+        }
+    }
+
+    /// Close the last sentence when no further speech followed the last segment.
+    fn close_stream_boundary(&mut self) {
+        if !self.stream_pending_boundary || self.stream_last_speech_end.is_none() {
+            return;
+        }
+        self.stream_pending_boundary = false;
+        match commit::deliver(&self.cfg, "。") {
+            Delivery::Plugin => {}
+            Delivery::Failed(reason) => {
+                util::log(&format!("final punctuation skipped: {reason}"));
+            }
+        }
     }
 
     fn process(&self, recorder: record::Recorder) -> Result<String, String> {
@@ -555,4 +642,45 @@ fn bind_control(path: &Path) -> io::Result<UnixListener> {
     let listener = UnixListener::bind(path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok(listener)
+}
+
+/// Pick the mark between two streamed segments from their real pause.
+///
+/// Returns `None` when the previous text already ends with punctuation, or
+/// when nothing has been committed yet.
+fn stream_boundary_mark(
+    pending: bool,
+    prev_end: Option<f64>,
+    next_start: f64,
+    threshold_ms: u64,
+) -> Option<char> {
+    if !pending {
+        return None;
+    }
+    let prev_end = prev_end?;
+    let gap_ms = ((next_start - prev_end).max(0.0) * 1000.0) as u64;
+    Some(if gap_ms >= threshold_ms { '。' } else { '，' })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stream_boundary_mark;
+
+    #[test]
+    fn boundary_mark_follows_real_pause() {
+        assert_eq!(stream_boundary_mark(false, Some(1.0), 9.0, 3000), None);
+        assert_eq!(stream_boundary_mark(true, None, 9.0, 3000), None);
+        assert_eq!(
+            stream_boundary_mark(true, Some(1.0), 1.5, 3000),
+            Some('，')
+        );
+        assert_eq!(
+            stream_boundary_mark(true, Some(1.0), 3.9, 3000),
+            Some('，')
+        );
+        assert_eq!(
+            stream_boundary_mark(true, Some(1.0), 4.0, 3000),
+            Some('。')
+        );
+    }
 }

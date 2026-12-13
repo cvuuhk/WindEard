@@ -88,7 +88,7 @@ impl Config {
             cjk_spacing: get_bool("CJK_SPACING", true),
             streaming: get_bool("STREAMING", true),
             stream_close_delay_ms: get_u64("STREAM_CLOSE_DELAY_MS", 400),
-            stream_period_pause_ms: get_u64("STREAM_PERIOD_PAUSE_MS", 2000),
+            stream_period_pause_ms: get_u64("STREAM_PERIOD_PAUSE_MS", 3000),
             sticky_recording: get_bool("STICKY_RECORDING", true),
         }
     }

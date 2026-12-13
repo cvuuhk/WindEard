@@ -74,7 +74,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
 | `STREAMING` | `1` | 按停顿分段，边说边上屏 |
 | `STREAM_CLOSE_DELAY_MS` | `400` | 语音段结束后多久提交 |
-| `STREAM_PERIOD_PAUSE_MS` | `2000` | 停顿达到 2 秒补句号，否则补逗号 |
+| `STREAM_PERIOD_PAUSE_MS` | `3000` | 停顿达到 3 秒补句号，否则补逗号 |
 | `STICKY_RECORDING` | `1` | 录音中通知常驻，停止后关闭 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。
@@ -83,7 +83,7 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 
 默认 `STREAMING=1`：录音期间用 VAD 检测停顿，把已经结束的短语逐段识别并提交；停止录音时只处理最后剩下的尾巴。
 
-- 段间短停顿自动补逗号，长停顿补句号
+- 段间标点由真实停顿决定：≥ `STREAM_PERIOD_PAUSE_MS` 补句号，否则补逗号；标点在下一段上屏时一起提交，停止录音时补最后一句
 - 已提交的短语不会回退
 - 录音期间焦点变化会停止流式输出，并丢弃尚未提交的尾巴
 - 依赖 `VAD_MODEL`，缺失时自动退化为整段识别
