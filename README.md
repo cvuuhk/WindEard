@@ -21,6 +21,39 @@ sudo make install PREFIX=/usr      # 安装 /usr/bin/windEar
 
 零外部 crate，可直接 `cargo build --release --offline`。
 
+## 模型
+
+本项目和 ebuild 都**不包含模型文件**，需要自己下载并放到固定位置。
+
+```sh
+mkdir -p ~/.local/share/windEar/models
+cd ~/.local/share/windEar/models
+
+# ASR 模型（约 1.6 GB）
+curl -L --fail -o ggml-large-v3-turbo.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+
+# Silero VAD 模型（约 865 KB）
+curl -L --fail -o ggml-silero-v5.1.2.bin \
+  https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+```
+
+下载后建议对照 Hugging Face 页面校验 SHA256：
+
+```sh
+sha256sum ggml-large-v3-turbo.bin ggml-silero-v5.1.2.bin
+```
+
+说明：
+
+- `windEar daemon` 目前固定使用
+  `~/.local/share/windEar/models/ggml-large-v3-turbo.bin`，文件名不能改
+- VAD 路径由 `VAD_MODEL` 配置，默认也是同一目录下的
+  `ggml-silero-v5.1.2.bin`
+- 缺少 ASR 模型时 daemon 无法启动
+- 缺少 VAD 模型时静音闸门会被禁用，可能重新出现静音幻觉
+- 模型只有放到用户目录后才会生效，`emerge` 不会下载它们
+
 ## 配置
 
 ```sh
