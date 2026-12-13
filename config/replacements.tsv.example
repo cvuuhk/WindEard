@@ -1,0 +1,6 @@
+# 术语替换表：每行 "识别结果<TAB>正确写法"，也支持 "a=>b"。
+# 复制到 ~/.config/windEar/replacements.tsv 后生效。
+fitex5	fcitx5
+FETX5	fcitx5
+尼瑞	niri
+VSPR	whisper
