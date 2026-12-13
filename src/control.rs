@@ -357,7 +357,6 @@ impl Daemon {
         if self.cfg.beep {
             util::beep(660.0, 60);
         }
-        util::notify("⏳ 转写中", "");
 
         let result = if self.cfg.streaming && self.stream_last_secs > 0.0 {
             self.process_tail(recorder, self.stream_last_secs)
