@@ -125,6 +125,70 @@ fn collapse_spaces(s: &str) -> String {
     out.trim().to_string()
 }
 
+/// Add punctuation between independently decoded streaming segments.
+pub fn ensure_boundary_punctuation(
+    text: &str,
+    gap_ms: u64,
+    sentence_end: bool,
+    cfg: &Config,
+) -> String {
+    let mut value = text.trim_end().to_string();
+    if value.is_empty() {
+        return value;
+    }
+
+    if sentence_end {
+        if ends_sentence(&value) {
+            return value;
+        }
+        if ends_separator(&value) {
+            value.pop();
+        }
+        value.push('。');
+        return value;
+    }
+
+    if ends_sentence(&value) || ends_separator(&value) {
+        return value;
+    }
+
+    if gap_ms >= cfg.stream_period_pause_ms {
+        value.push('。');
+    } else if gap_ms >= cfg.stream_comma_pause_ms {
+        value.push('，');
+    } else {
+        value.push('，');
+    }
+    value
+}
+
+/// Ensure a final commit ends with a sentence-ending mark.
+pub fn ensure_final_punctuation(text: &str) -> String {
+    let mut value = text.trim_end().to_string();
+    if value.is_empty() || ends_sentence(&value) {
+        return value;
+    }
+    if ends_separator(&value) {
+        value.pop();
+    }
+    value.push('。');
+    value
+}
+
+fn ends_sentence(text: &str) -> bool {
+    matches!(
+        text.chars().last(),
+        Some('。' | '！' | '？' | '!' | '?' | '.' | '…')
+    )
+}
+
+fn ends_separator(text: &str) -> bool {
+    matches!(
+        text.chars().last(),
+        Some('，' | ',' | '；' | ';' | '、' | '：' | ':')
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +214,8 @@ mod tests {
             cjk_spacing: true,
             streaming: false,
             stream_close_delay_ms: 400,
+            stream_comma_pause_ms: 300,
+            stream_period_pause_ms: 800,
             sticky_recording: true,
         }
     }
@@ -168,5 +234,33 @@ mod tests {
     fn keeps_versions() {
         let cfg = test_config();
         assert_eq!(clean("升级到 1.9.5", &cfg), "升级到 1.9.5");
+    }
+
+    #[test]
+    fn boundary_punctuation_uses_gap() {
+        let cfg = test_config();
+        assert_eq!(
+            ensure_boundary_punctuation("第一段", 400, false, &cfg),
+            "第一段，"
+        );
+        assert_eq!(
+            ensure_boundary_punctuation("第一段", 900, false, &cfg),
+            "第一段。"
+        );
+        assert_eq!(
+            ensure_boundary_punctuation("最后一段，", 0, true, &cfg),
+            "最后一段。"
+        );
+        assert_eq!(
+            ensure_boundary_punctuation("已经结束。", 0, true, &cfg),
+            "已经结束。"
+        );
+    }
+
+    #[test]
+    fn final_punctuation_replaces_separator() {
+        assert_eq!(ensure_final_punctuation("没有句号"), "没有句号。");
+        assert_eq!(ensure_final_punctuation("只有逗号，"), "只有逗号。");
+        assert_eq!(ensure_final_punctuation("已经结束！"), "已经结束！");
     }
 }

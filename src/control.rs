@@ -410,7 +410,8 @@ impl Daemon {
         let close_delay = self.cfg.stream_close_delay_ms as f64 / 1000.0;
         let closed_before = duration - close_delay;
         let mut committed = 0;
-        for (start, end) in segments {
+        for index in 0..segments.len() {
+            let (start, end) = segments[index];
             if committed >= 3 {
                 break;
             }
@@ -435,6 +436,15 @@ impl Daemon {
                 self.stream_last_secs = end;
                 continue;
             }
+
+            let next_start = segments.get(index + 1).map(|segment| segment.0);
+            let sentence_end = next_start.is_none();
+            let gap_ms = match next_start {
+                Some(next_start) => ((next_start - end).max(0.0) * 1000.0) as u64,
+                None => u64::MAX,
+            };
+            let text =
+                post::ensure_boundary_punctuation(&text, gap_ms, sentence_end, &self.cfg);
 
             match commit::deliver(&self.cfg, &text) {
                 Delivery::Plugin => {
@@ -506,7 +516,7 @@ impl Daemon {
         }
 
         let raw = asr::transcribe(&self.cfg, wav).map_err(|err| format!("asr: {err}"))?;
-        let text = post::clean(&raw, &self.cfg);
+        let text = post::ensure_final_punctuation(&post::clean(&raw, &self.cfg));
         if text.is_empty() {
             util::notify("没听清", "");
             return Ok("OK empty".to_string());

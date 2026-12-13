@@ -69,20 +69,22 @@ cp config/replacements.tsv.example ~/.config/windEar/replacements.tsv
 | `VAD_MODEL` | Silero 模型 | 只做闸门 |
 | `VAD_SILENCE_MS` | `300` | 静音多久后切分语音段 |
 | `RECORD_DEVICE` | `@DEFAULT_SOURCE@` | 麦克风 |
+| `MAX_RECORD_SECS` | `180` | 单次录音最长 3 分钟 |
 | `REPLACEMENTS_FILE` | `~/.config/windEar/replacements.tsv` | 固定替换表 |
 | `CJK_SPACING` / `BEEP` | `1` / `1` | 排版与提示音 |
-| `STREAMING` | `0` | 按停顿分段，边说边上屏 |
+| `STREAMING` | `1` | 按停顿分段，边说边上屏 |
 | `STREAM_CLOSE_DELAY_MS` | `400` | 语音段结束后多久提交 |
+| `STREAM_COMMA_PAUSE_MS` | `300` | 段间短停顿补逗号 |
+| `STREAM_PERIOD_PAUSE_MS` | `800` | 段间长停顿补句号 |
 | `STICKY_RECORDING` | `1` | 录音中通知常驻，停止后关闭 |
 
 配置文件只有一份：`~/.config/windEar/config.env`。
 
 ### 流式输出
 
-默认 `STREAMING=0`：停止录音后一次性识别整段。
+默认 `STREAMING=1`：录音期间用 VAD 检测停顿，把已经结束的短语逐段识别并提交；停止录音时只处理最后剩下的尾巴。
 
-设置 `STREAMING=1` 后，daemon 会在录音期间用 VAD 检测停顿，把已经结束的短语逐段识别并提交；停止录音时只处理最后剩下的尾巴。
-
+- 段间短停顿自动补逗号，长停顿补句号
 - 已提交的短语不会回退
 - 录音期间焦点变化会停止流式输出，并丢弃尚未提交的尾巴
 - 依赖 `VAD_MODEL`，缺失时自动退化为整段识别
